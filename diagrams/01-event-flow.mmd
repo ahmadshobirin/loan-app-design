@@ -1,0 +1,28 @@
+flowchart LR
+  subgraph producer["Producer service"]
+    api["Business logic"]
+    subgraph db["PostgreSQL schema"]
+      biz[("business tables")]
+      outbox[("outbox_events")]
+    end
+    relay["Outbox relay"]
+  end
+
+  topic{{"topic"}}
+  retry{{"topic.retry"}}
+  dlq{{"topic.dlq"}}
+
+  subgraph consumer["Consumer service"]
+    handler["Handler"]
+    done[("processed_events")]
+  end
+
+  api -->|one transaction| biz
+  api -->|one transaction| outbox
+  outbox -->|unpublished rows| relay
+  relay -->|publish with partition key| topic
+  topic --> handler
+  handler -->|same transaction as side effect| done
+  handler -->|transient error| retry
+  retry -->|after backoff| handler
+  handler -->|poison or retries exhausted| dlq

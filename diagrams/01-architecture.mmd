@@ -1,0 +1,41 @@
+flowchart TB
+  app["Mobile App (Flutter)"]
+  gw["API Gateway<br/>TLS, JWT validation, rate limit"]
+  app -->|HTTPS| gw
+
+  subgraph services["Microservices (Go)"]
+    auth["auth-svc<br/>Auth & User"]
+    kyc["kyc-svc<br/>KYC"]
+    loan["loan-svc<br/>Loan"]
+    score["scoring-svc<br/>Scoring"]
+    bill["billing-svc<br/>Billing"]
+    notif["notification-svc<br/>Notification"]
+  end
+
+  gw --> auth & kyc & loan & bill & notif
+
+  kafka{{"Kafka (KRaft)<br/>domain events"}}
+  auth & kyc & loan & score & bill & notif <--> kafka
+
+  subgraph data["Data layer, used by the services"]
+    pg[("PostgreSQL<br/>schema per service")]
+    redis[("Redis<br/>OTP, rate limit, cache")]
+    s3[("S3 object storage<br/>encrypted KTP and selfie")]
+  end
+
+  subgraph ext["External services"]
+    ekyc["e-KYC / Dukcapil<br/>(kyc-svc)"]
+    bureau["Credit bureau<br/>(scoring-svc)"]
+    pay["Payment gateway<br/>(billing-svc)"]
+    msg["Email, SMS / WhatsApp, FCM<br/>(notification-svc)"]
+  end
+
+  kafka ~~~ pg
+  pg ~~~ ekyc
+  kyc --> s3
+  auth --> redis
+  kyc --> ekyc
+  score --> bureau
+  bill <-->|API and webhook| pay
+  notif --> msg
+  msg -.->|push| app
