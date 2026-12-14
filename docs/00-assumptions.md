@@ -17,6 +17,19 @@ The brief leaves several points open. The values below are **examples for this d
 | A-09 | One loan at a time | A loan blocks new applications until it is `REJECTED` or `PAID_OFF` | No |
 | A-10 | Limit | Rp 12,000,000 is the limit per loan. With A-09 it is also the limit per user | Yes |
 
+### Cost check against regulation
+
+With the example values (A-04, A-05), interest plus admin fee per 30-day month of tenor works out to:
+
+| Tenor | Total cost on principal | Per day |
+|---|---|---|
+| 1 month | 5% | 0.167% |
+| 2 months | 7% | 0.117% |
+| 3 months | 9% | 0.100% |
+| 12 months | 27% | 0.075% |
+
+OJK caps the daily economic benefit that a lender may charge on consumer funding. **The cap in force has not been verified for this design.** If it is 0.1% per day, the admin fee for tenors of 1 and 2 months must be lowered. Compliance must confirm the cap and the way it is calculated before any of these values is used.
+
 ## Users and verification
 
 | # | Topic | Assumption |
