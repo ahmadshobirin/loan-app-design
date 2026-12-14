@@ -6,7 +6,7 @@
 ```mermaid
 flowchart TB
   app["Mobile App (Flutter)"]
-  gw["API Gateway<br/>TLS, JWT validation, rate limit"]
+  gw["API Gateway<br/>TLS, JWT validation,<br/>rate limit (Redis)"]
   app -->|HTTPS| gw
 
   subgraph services["Microservices (Go)"]
@@ -88,7 +88,7 @@ The gateway validates the token. Each service still checks that the caller owns 
 | Mobile | Flutter (Android and iOS) |
 | Backend | Go, REST (OpenAPI) at the edge, gRPC between services |
 | Database | PostgreSQL |
-| Cache | Redis: live OTP codes, rate-limit counters, biometric challenges, idempotency response cache |
+| Cache | Redis: live OTP codes, rate-limit counters, biometric challenges, current registration and reset token IDs, idempotency response cache |
 | Files | S3-compatible object storage |
 | Messaging | Apache Kafka in KRaft mode |
 
@@ -147,6 +147,15 @@ The partition key keeps all events of one loan (or one user) in order **within a
 ```
 
 Events carry identifiers and non-sensitive facts only. NIK, contacts and bank account numbers are fetched from the owning service when needed.
+
+Decision events (`loan.approved`, `loan.rejected`, `loan.review_required`) also carry `credit_score`, `decision_reason` and `decided_by`, which `loan-svc` stores on the loan.
+
+### Ordering across topics
+
+| Risk | Guard |
+|---|---|
+| `loan.disbursed` reaches `loan-svc` before `loan.approved` | It applies only to an `APPROVED` loan, otherwise the message is retried |
+| A delayed `loan.approved` reaches `billing-svc` after `loan.rejected` | `billing-svc` reads the loan from `loan-svc` before disbursing and skips a `REJECTED` one |
 
 ### Delivery guarantees
 

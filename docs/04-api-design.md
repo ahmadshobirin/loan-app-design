@@ -96,7 +96,7 @@ Auth column: **Public**, **Access** (access token), **Reg** (registration token)
 | Method | Path | Auth | Service | Description |
 |---|---|---|---|---|
 | GET | `/me` | Access | `auth-svc` | Profile, sensitive fields masked |
-| PATCH | `/me` | Access or Reg | `auth-svc` | Correct personal data while KYC is not `VERIFIED` |
+| PATCH | `/me` | Access or Reg | `auth-svc` | Correct personal data while KYC is not `VERIFIED`; phone and email only as described under [Register](#register) |
 | GET | `/me/summary` | Access | `loan-svc` | Outstanding debt, this month's bill, next due date, latest loan |
 
 ### Loan (`loan-svc`, installments from `billing-svc`)
@@ -159,6 +159,14 @@ Auth column: **Public**, **Access** (access token), **Reg** (registration token)
   "meta": { "request_id": "req_01" }
 }
 ```
+
+Registration rules:
+
+- An OTP with purpose `REGISTRATION` is sent only to the phone or email of an account in `PENDING_REGISTRATION`.
+- Registering again with the same phone and email resumes the account, clears both verified flags and replaces the registration token. Only the newest token ID, kept in Redis, is accepted.
+- A mistyped phone or email is corrected with `PATCH /me` and the registration token. This is allowed only while **no KYC document has been uploaded**, and the changed contact must be verified again.
+- Once a document exists, resuming never changes the stored identity data or contacts, so nobody can take over a half-finished account together with its documents.
+- `POST /auth/password` is refused with `403 FORBIDDEN` until phone and email are both verified.
 
 ### Login
 
@@ -301,6 +309,8 @@ If a pending virtual account for the same bank exists, it is returned with `200`
 ```
 
 A timestamp older than 5 minutes or a bad signature gives `401`. An amount that differs from the expected one is recorded for reconciliation and does not settle the installment.
+
+A `SUSPENDED` account gets `403 FORBIDDEN` on login.
 
 ## Error codes
 

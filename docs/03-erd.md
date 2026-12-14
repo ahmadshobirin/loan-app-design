@@ -248,6 +248,8 @@ stateDiagram-v2
 | `REJECTED` | Declined, or approved but impossible to disburse | No |
 | `PAID_OFF` | Fully repaid | No |
 
+`APPROVED` to `REJECTED` happens only when disbursement keeps failing after retries: an admin closes the application through `scoring-svc`, which publishes `loan.rejected`.
+
 Every transition is a conditional update (`... WHERE id = $1 AND status = $2`) and writes one `loan_status_histories` row in the same transaction. A transition that is not in the diagram is refused.
 
 ## Key constraints
@@ -369,7 +371,7 @@ Audit record of every OTP. The live code and attempt counter are in Redis with a
 | `id` | uuid | Primary key |
 | `user_id` | uuid | One row per user |
 | `ktp_object_key`, `selfie_object_key` | varchar(255) | Object storage keys, never public URLs |
-| `status` | varchar(30) | `DRAFT` (one document), `SUBMITTED`, `VERIFIED`, `REJECTED` |
+| `status` | varchar(30) | `DRAFT` (one document), `SUBMITTED`, `VERIFIED`, `REJECTED`. The API reports `NOT_SUBMITTED` when there is no row |
 | `ocr_nik_match` | boolean | NIK read from the KTP equals the registered NIK |
 | `dukcapil_match` | boolean | Identity confirmed by Dukcapil |
 | `liveness_passed` | boolean | Selfie is from a live person |
@@ -428,6 +430,8 @@ Audit record of every OTP. The live code and attempt counter are in Redis with a
 | `paid_at`, `created_at`, `updated_at` | timestamptz | Lifecycle |
 
 An installment is payable and counted as debt only when its loan has been disbursed.
+
+A daily `billing-svc` job (00:05 Asia/Jakarta) moves installments from `SCHEDULED` to `DUE` and `OVERDUE`, and writes `installment.due` to the outbox 3 days before and on the due date.
 
 ### payments
 

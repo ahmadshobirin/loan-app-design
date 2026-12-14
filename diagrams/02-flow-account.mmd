@@ -10,9 +10,11 @@ flowchart TD
   s05 --> s06["SCR-06 Upload KTP"]
   s06 --> s07["SCR-07 Selfie"]
   s07 --> s08["SCR-08 Create Password"]
+  s07 -->|resubmission after rejection| s09
   s08 --> s09["SCR-09 KYC Status"]
 
   s09 --> kyc{"KYC status"}
+  kyc -->|NOT_SUBMITTED or DRAFT| s06
   kyc -->|SUBMITTED, verification running| s10
   kyc -->|VERIFIED| s10
   kyc -->|REJECTED, photo problem| s06

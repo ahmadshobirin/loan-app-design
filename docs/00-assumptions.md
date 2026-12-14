@@ -32,7 +32,7 @@ The brief leaves several points open. The values below are **examples for this d
 | # | Topic | Assumption |
 |---|---|---|
 | A-16 | Approval | Automatic, by the Scoring Service using internal rules and a credit bureau |
-| A-17 | Manual review | Borderline scores, or a credit bureau that stays unreachable, move the loan to `IN_REVIEW` for an admin decision |
+| A-17 | Manual review | Borderline scores, or a credit bureau that stays unreachable, move the loan to `IN_REVIEW` for an admin decision, expected within 1 working day |
 | A-18 | Disbursement | Transfer to a bank account in the user's own name through the payment gateway |
 | A-19 | Repayment | Virtual account from the payment gateway, one installment per payment, exact amount, oldest unpaid installment first |
 | A-20 | "Phone number" notification | SMS or WhatsApp. Push notification and an in-app inbox are sent as well |

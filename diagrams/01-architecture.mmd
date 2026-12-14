@@ -1,6 +1,6 @@
 flowchart TB
   app["Mobile App (Flutter)"]
-  gw["API Gateway<br/>TLS, JWT validation, rate limit"]
+  gw["API Gateway<br/>TLS, JWT validation,<br/>rate limit (Redis)"]
   app -->|HTTPS| gw
 
   subgraph services["Microservices (Go)"]

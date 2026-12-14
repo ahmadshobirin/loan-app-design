@@ -24,7 +24,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 |---|---|
 | Purpose | Start-up checks and routing |
 | Components | Logo, progress indicator |
-| States | **Loading:** reads secure storage, device biometric capability, minimum app version. **Error:** unreadable secure storage clears it and treats the app as new. **Offline:** routes anyway; SCR-10 shows the offline banner |
+| States | **Loading:** reads secure storage, device biometric capability and the minimum app version (remote config). **Error:** unreadable secure storage clears it and treats the app as new. **Offline:** routes anyway; SCR-10 shows the offline banner |
 | Actions | Automatic: first launch → SCR-02, otherwise → SCR-10 |
 | Business rules | An outdated app version or a rooted/jailbroken device shows a blocking message |
 
@@ -46,7 +46,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Fields | See table below |
 | States | **Initial:** empty form (edit mode: pre-filled from `GET /me`, email and phone locked). **Loading:** button spinner. **Success:** next screen. **Error:** field errors; `ACCOUNT_EXISTS` offers **Login** and **Forgot password**. **Offline:** submit disabled, input kept |
 | Actions | **Continue** → `POST /auth/register` → `POST /auth/otp/send` (SMS) → SCR-04. Edit mode: `PATCH /me` → SCR-06 |
-| Business rules | **Continue** enabled only when all fields are valid and consent is ticked. Form input survives leaving the app, but is not kept in plain storage. Edit mode is reached only after a `DATA_MISMATCH` rejection |
+| Business rules | **Continue** enabled only when all fields are valid and consent is ticked. Form input survives leaving the app, but is not kept in plain storage. Edit mode is reached after a `DATA_MISMATCH` rejection. **Change number** or **Change email** opens the form with only that field editable: `PATCH /me` → `POST /auth/otp/send` → back to SCR-04 or SCR-05 (possible only before any document is uploaded) |
 
 | Field | Validation |
 |---|---|
@@ -69,7 +69,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Validation | Exactly 6 digits |
 | States | **Initial:** countdown running. **Loading:** verifying. **Success:** check mark, then SCR-05. **Error:** `OTP_INVALID` shows attempts left; `OTP_EXPIRED` and `OTP_MAX_ATTEMPTS` clear the input and ask for a new code. **Offline:** verify and resend disabled, countdown continues |
 | Actions | 6th digit → `POST /auth/otp/verify` → `POST /auth/otp/send` (EMAIL) → SCR-05. Resend → `POST /auth/otp/send` |
-| Business rules | Resend enabled after **60 seconds**. At most **5 attempts** per code. Code valid 5 minutes. **Change number** returns to SCR-03 |
+| Business rules | Resend enabled after **60 seconds**. At most **5 attempts** per code. Code valid 5 minutes. **Change number** opens SCR-03 for that field only |
 
 ## SCR-05 Email Verification
 
@@ -101,7 +101,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Components | Front camera with face oval, liveness prompt (blink, turn head), preview, **Retake**, **Use photo** |
 | Validation | Camera only. One face, inside the oval, enough light. JPEG or PNG, at most 5 MB, at least 600 × 600 px |
 | States | As SCR-06, plus **Error:** no face or liveness prompt not followed |
-| Actions | **Use photo** → `POST /kyc/documents` (`type=SELFIE`) → SCR-08 (re-submission after rejection: → SCR-09) |
+| Actions | **Use photo** → `POST /kyc/documents` (`type=SELFIE`) → SCR-08 (signed in, or re-submission after rejection: → SCR-09) |
 | Business rules | The capture button enables only when a face is detected. Back returns to SCR-06 |
 
 ## SCR-08 Create Password
@@ -165,7 +165,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Overdue installment | Disabled | Red "Your payment is overdue" → SCR-17 | Debt and overdue amount |
 | Latest loan `REJECTED` or `PAID_OFF`, or none | Enabled | Result of the last application, dismissable | Empty state |
 
-`current_month_bill` of 0 with a `next_due` shows "No bill this month, next due on …".
+A loan is overdue when `next_due.due_date` is before today (Asia/Jakarta). `current_month_bill` of 0 with a `next_due` shows "No bill this month, next due on …".
 
 ## SCR-13 Apply Loan and Simulation
 
@@ -185,7 +185,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Purpose | Review, give the disbursement account and consent |
 | Fields | **Bank:** list, required. **Account number:** 6–20 digits, must be in the user's own name. **Terms:** checkbox, enabled after the document is opened |
 | Components | Summary of SCR-13, total repayment, first due estimate, **Submit application** |
-| States | **Initial:** account pre-filled from the last application if any. **Loading:** "Submitting", back disabled. **Success:** SCR-15. **Error:** `BANK_ACCOUNT_INVALID` under the account field; `LOAN_ACTIVE_EXISTS` → message, then SCR-15; `KYC_NOT_VERIFIED` → SCR-09; `AMOUNT_EXCEEDED`, `AMOUNT_INVALID`, `TENOR_INVALID` → SCR-13. **Offline:** submit disabled |
+| States | **Initial:** bank pre-selected from the last application if any; the account number is typed again. **Loading:** "Submitting", back disabled. **Success:** SCR-15. **Error:** `BANK_ACCOUNT_INVALID` under the account field; `LOAN_ACTIVE_EXISTS` → message, then SCR-15; `KYC_NOT_VERIFIED` → SCR-09; `AMOUNT_EXCEEDED`, `AMOUNT_INVALID`, `TENOR_INVALID` → SCR-13. **Offline:** submit disabled |
 | Actions | **Submit** → `POST /loans` with `Idempotency-Key` → `202` → SCR-15 |
 | Business rules | One `Idempotency-Key` per application, **reused on retry** after a timeout so no second loan is created. A new key only when the user changes the input. The terms version shown is the one sent |
 
@@ -218,7 +218,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Components | Amount (not editable), due date, VA number with **Copy**, expiry countdown, how-to-pay steps, **I have paid** |
 | States | **Initial:** choose bank. **Loading:** creating the account. **Waiting:** VA shown, `PENDING`. **Success:** `SUCCESS` receipt. **Error:** `EXPIRED`/`FAILED` → **Create new number**; `INSTALLMENT_NOT_PAYABLE` → refresh and SCR-16; `503` → retry. **Offline:** a VA already loaded stays readable and copyable |
 | Actions | Choose bank → `POST /installments/{id}/payments` with `Idempotency-Key`. **I have paid** and polling every 10 s → `GET /payments/{id}`. Done → SCR-16 |
-| Business rules | The app never marks a payment as paid itself; only the server status counts. Reopening the screen shows the same pending VA. A push (`payment.received`) also completes it |
+| Business rules | The app never marks a payment as paid itself; only the server status counts. Choosing the same bank again returns the same pending VA. A push (`payment.received`) also completes it |
 
 ## SCR-18 History
 
@@ -237,7 +237,7 @@ Screen IDs and navigation: [02 — Screen Flow](02-screen-flow.md). Endpoints an
 | Purpose | In-app inbox |
 | Components | List with title, body, time, unread dot |
 | States | **Loading:** skeleton. **Empty:** "No notifications". **Success:** list. **Error:** retry. **Offline:** cached |
-| Actions | `GET /notifications`. Tap → `PATCH /notifications/{id}/read` → target: `kyc.*` SCR-09; `loan.*` SCR-15; `installment.due` and `payment.received` SCR-16 |
+| Actions | `GET /notifications`. Tap → `PATCH /notifications/{id}/read` → target: `kyc.*` SCR-09; `loan.*` SCR-15; `installment.due` and `payment.received` SCR-16; other types only mark as read |
 | Business rules | Bodies carry no NIK or account number. A target that no longer exists opens SCR-12 |
 
 ## SCR-20 Profile

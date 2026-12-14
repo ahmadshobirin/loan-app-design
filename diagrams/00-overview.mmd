@@ -1,0 +1,8 @@
+flowchart LR
+  app["Mobile App<br/>(Flutter)"] -->|HTTPS| gw["API Gateway"]
+  gw --> svc["Go microservices<br/>auth, KYC, loan,<br/>scoring, billing,<br/>notification"]
+  svc --> pg[("PostgreSQL")]
+  svc --> redis[("Redis")]
+  svc --> s3[("Object storage")]
+  svc <-->|outbox and events| kafka{{"Kafka"}}
+  svc <--> ext["e-KYC, credit bureau,<br/>payment gateway,<br/>email, SMS/WA, FCM"]

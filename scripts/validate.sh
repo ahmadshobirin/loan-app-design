@@ -8,6 +8,9 @@ cd "$(dirname "$0")/.."
 echo "== Markdown blocks match diagrams/*.mmd"
 python3 scripts/diagrams.py check
 
+echo "== Cross-document consistency"
+python3 scripts/consistency.py
+
 echo "== Mermaid syntax"
 mkdir -p .build
 for source in diagrams/*.mmd; do
