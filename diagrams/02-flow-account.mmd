@@ -1,0 +1,28 @@
+flowchart TD
+  s01["SCR-01 Splash"] --> session{"Stored session or<br/>biometric enrolment?"}
+  session -->|no, first launch| s02["SCR-02 Onboarding"]
+  session -->|yes, or app seen before| s10["SCR-10 Login"]
+  s02 -->|Register| s03["SCR-03 Register: Personal Data"]
+  s02 -->|I have an account| s10
+
+  s03 --> s04["SCR-04 Phone OTP Verification"]
+  s04 --> s05["SCR-05 Email Verification"]
+  s05 --> s06["SCR-06 Upload KTP"]
+  s06 --> s07["SCR-07 Selfie"]
+  s07 --> s08["SCR-08 Create Password"]
+  s08 --> s09["SCR-09 KYC Status"]
+
+  s09 --> kyc{"KYC status"}
+  kyc -->|SUBMITTED, verification running| s10
+  kyc -->|VERIFIED| s10
+  kyc -->|REJECTED, photo problem| s06
+  kyc -->|REJECTED, data mismatch| s03
+
+  s10 --> bio{"Biometric supported<br/>and enabled?"}
+  bio -->|yes| biologin["Biometric prompt"]
+  bio -->|no| pwd["Password form"]
+  biologin -->|3 failures or cancel| pwd
+  biologin -->|success| s12["SCR-12 Home / Dashboard"]
+  pwd -->|success| s12
+  s10 -->|Forgot password| s11["SCR-11 Forgot Password"]
+  s11 -->|password reset| s10

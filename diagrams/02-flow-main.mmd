@@ -1,0 +1,31 @@
+flowchart TD
+  s12["SCR-12 Home / Dashboard"]
+
+  s12 -->|Apply for a loan| kyc{"KYC verified?"}
+  kyc -->|no| s09["SCR-09 KYC Status"]
+  kyc -->|yes| active{"Active loan?"}
+  active -->|yes, button disabled| s15["SCR-15 Application Status"]
+  active -->|no| s13["SCR-13 Apply Loan and Simulation"]
+  s13 --> s14["SCR-14 Confirmation and Terms"]
+  s14 -->|Submit| s15
+
+  s15 --> result{"Loan status"}
+  result -->|SUBMITTED or IN_REVIEW: Processing| s15
+  result -->|APPROVED, DISBURSED or PAID_OFF: Accepted| s16["SCR-16 Loan Detail and Schedule"]
+  result -->|REJECTED: Declined| s12
+
+  s12 -->|Current loan| s16
+  s12 -->|This month's bill| s17["SCR-17 Pay Bill"]
+  s16 -->|Pay installment| s17
+  s17 -->|payment settled| s16
+
+  s12 -->|History tab| s18["SCR-18 History"]
+  s18 -->|select loan| s16
+  s12 -->|Bell icon| s19["SCR-19 Notifications"]
+  s19 -->|loan decision| s15
+  s19 -->|due reminder or payment| s16
+  s19 -->|KYC result| s09
+
+  s12 -->|Profile tab| s20["SCR-20 Profile"]
+  s20 -->|Enable or disable biometric| s20
+  s20 -->|Logout| s10["SCR-10 Login"]
