@@ -25,7 +25,7 @@ The brief leaves several points open. The values below are **examples for this d
 | A-12 | Identity | One account per NIK, per email and per phone number. Phone numbers are Indonesian (`+62`) |
 | A-13 | KYC | e-KYC provider performs KTP OCR, Dukcapil data check, liveness check and selfie-to-KTP face match |
 | A-14 | KYC timing | Verification is asynchronous and normally finishes within minutes. The user can finish registration while it runs |
-| A-15 | Incomplete registration | Purged after 24 hours. Until then the same phone and email resume it |
+| A-15 | Incomplete registration | Purged after 24 hours, including uploaded documents. Until then the same phone and email resume it |
 
 ## Process and integrations
 

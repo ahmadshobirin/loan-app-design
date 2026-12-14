@@ -1,0 +1,30 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as Mobile App
+  participant G as API Gateway
+  participant AU as auth-svc
+  participant R as Redis
+  participant DB as auth schema
+
+  U->>A: Email or phone + password
+  A->>G: POST /auth/login
+  G->>R: Check rate limit
+  alt Limit exceeded
+    G-->>A: 429 RATE_LIMITED
+  else Allowed
+    G->>AU: Forward request
+    AU->>DB: Find user
+    alt Account locked
+      AU-->>A: 423 ACCOUNT_LOCKED
+    else Wrong password or unknown user
+      AU->>DB: Increment failed_login_count (lock at 5)
+      AU-->>A: 401 INVALID_CREDENTIALS
+    else Password matches
+      AU->>DB: Reset counter, upsert user_devices, insert refresh_tokens
+      AU-->>A: 200 access_token + refresh_token
+      A->>A: Store refresh token in Keystore or Keychain
+      A->>AU: POST /devices/push-token
+      AU-->>A: 204
+    end
+  end

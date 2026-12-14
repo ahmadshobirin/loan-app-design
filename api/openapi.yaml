@@ -1,0 +1,1152 @@
+openapi: 3.0.3
+info:
+  title: PT. XYZ Loan App API
+  version: 1.0.0
+  description: |
+    Public API of the online lending application. Conventions, flows and error codes
+    are described in docs/04-api-design.md.
+  license:
+    name: Proprietary
+    url: https://api.xyz.example/license
+servers:
+  - url: https://api.xyz.example/api/v1
+security:
+  - accessToken: []
+tags:
+  - { name: Auth, description: 'Registration, login, biometric and tokens (auth-svc)' }
+  - { name: KYC, description: Identity documents and verification (kyc-svc) }
+  - { name: User, description: Profile and dashboard }
+  - { name: Loan, description: 'Eligibility, simulation, application and history (loan-svc)' }
+  - { name: Payment, description: Installment payments and gateway callback (billing-svc) }
+  - { name: Notification, description: In-app inbox and push tokens }
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Create or resume a registration
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Registration started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/RegisterResult' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/otp/send:
+    post:
+      tags: [Auth]
+      operationId: sendOtp
+      summary: Send an OTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, channel, purpose]
+              properties:
+                identifier: { type: string, description: Phone number (+62) or email }
+                channel: { $ref: '#/components/schemas/OtpChannel' }
+                purpose: { type: string, enum: [REGISTRATION, PASSWORD_RESET] }
+      responses:
+        '202': { $ref: '#/components/responses/OtpSent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/otp/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyOtp
+      summary: Verify an OTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otp_id, code]
+              properties:
+                otp_id: { type: string, format: uuid }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Code accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [verified]
+                    properties:
+                      verified: { type: boolean }
+                      reset_token:
+                        type: string
+                        description: Only for purpose PASSWORD_RESET
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/password:
+    post:
+      tags: [Auth]
+      operationId: setPassword
+      summary: Set the first password and complete registration
+      description: Requires verified phone and email.
+      security:
+        - registrationToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { $ref: '#/components/schemas/Password' }
+      responses:
+        '200':
+          description: Registration completed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [ACTIVE] }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Password login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, password, device_id, platform]
+              properties:
+                identifier: { type: string, description: Email or phone number }
+                password: { type: string, format: password }
+                device_id: { type: string, maxLength: 64 }
+                platform: { $ref: '#/components/schemas/Platform' }
+                device_name: { type: string, maxLength: 100 }
+      responses:
+        '200': { $ref: '#/components/responses/Tokens' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '423': { $ref: '#/components/responses/Locked' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/biometric/register:
+    post:
+      tags: [Auth]
+      operationId: registerBiometric
+      summary: Enrol the device public key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, public_key, password]
+              properties:
+                device_id: { type: string, maxLength: 64 }
+                public_key: { type: string, description: EC P-256 public key in PEM }
+                password: { type: string, format: password }
+      responses:
+        '201':
+          description: Biometric login enabled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      device_id: { type: string }
+                      biometric_enabled: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/biometric/{device_id}:
+    delete:
+      tags: [Auth]
+      operationId: disableBiometric
+      summary: Disable biometric login on a device
+      parameters:
+        - { name: device_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Disabled }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /auth/biometric/challenge:
+    post:
+      tags: [Auth]
+      operationId: createBiometricChallenge
+      summary: Get a single-use challenge
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id]
+              properties:
+                device_id: { type: string }
+      responses:
+        '200':
+          description: Challenge to sign
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    required: [challenge_id, challenge, expires_in]
+                    properties:
+                      challenge_id: { type: string, format: uuid }
+                      challenge: { type: string, format: byte }
+                      expires_in: { type: integer, example: 60 }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/biometric/login:
+    post:
+      tags: [Auth]
+      operationId: biometricLogin
+      summary: Log in with a signed challenge
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, challenge_id, signature]
+              properties:
+                device_id: { type: string }
+                challenge_id: { type: string, format: uuid }
+                signature: { type: string, format: byte }
+      responses:
+        '200': { $ref: '#/components/responses/Tokens' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Rotate the refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token, device_id]
+              properties:
+                refresh_token: { type: string }
+                device_id: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Tokens' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke the refresh token family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        '204': { description: Logged out }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /auth/password/forgot:
+    post:
+      tags: [Auth]
+      operationId: forgotPassword
+      summary: Start a password reset
+      description: Answers the same way whether or not the account exists.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, channel]
+              properties:
+                identifier: { type: string }
+                channel: { $ref: '#/components/schemas/OtpChannel' }
+      responses:
+        '202': { $ref: '#/components/responses/OtpSent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/password/reset:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Set a new password
+      description: Revokes all refresh tokens and biometric keys of the user.
+      security:
+        - resetToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_password]
+              properties:
+                new_password: { $ref: '#/components/schemas/Password' }
+      responses:
+        '204': { description: Password changed }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /kyc/documents:
+    post:
+      tags: [KYC]
+      operationId: uploadKycDocument
+      summary: Upload a KTP or selfie photo
+      description: |
+        Verification starts once both documents are present. After a rejection
+        both documents must be uploaded again.
+      security:
+        - accessToken: []
+        - registrationToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [type, file]
+              properties:
+                type: { type: string, enum: [KTP, SELFIE] }
+                file: { type: string, format: binary, description: 'JPEG or PNG, at most 5 MB' }
+      responses:
+        '201': { $ref: '#/components/responses/KycStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+
+  /kyc/status:
+    get:
+      tags: [KYC]
+      operationId: getKycStatus
+      summary: Verification status
+      security:
+        - accessToken: []
+        - registrationToken: []
+      responses:
+        '200': { $ref: '#/components/responses/KycStatus' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me:
+    get:
+      tags: [User]
+      operationId: getMe
+      summary: Profile
+      responses:
+        '200': { $ref: '#/components/responses/Profile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [User]
+      operationId: updateMe
+      summary: Correct personal data while KYC is not verified
+      security:
+        - accessToken: []
+        - registrationToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PersonalData' }
+      responses:
+        '200': { $ref: '#/components/responses/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /me/summary:
+    get:
+      tags: [User]
+      operationId: getSummary
+      summary: Dashboard summary
+      responses:
+        '200':
+          description: Debt, bill and latest loan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Summary' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /loans/eligibility:
+    get:
+      tags: [Loan]
+      operationId: getEligibility
+      summary: Can the user apply
+      responses:
+        '200':
+          description: Eligibility and product limits
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Eligibility' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /loans/simulate:
+    post:
+      tags: [Loan]
+      operationId: simulateLoan
+      summary: Calculate installments without saving
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, tenor_months]
+              properties:
+                amount: { $ref: '#/components/schemas/Amount' }
+                tenor_months: { $ref: '#/components/schemas/Tenor' }
+      responses:
+        '200':
+          description: Calculation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Simulation' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /loans:
+    post:
+      tags: [Loan]
+      operationId: createLoan
+      summary: Apply for a loan
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoanRequest' }
+      responses:
+        '202':
+          description: Accepted for processing, status SUBMITTED
+          headers:
+            Location:
+              schema: { type: string }
+              description: URL of the loan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Loan' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    get:
+      tags: [Loan]
+      operationId: listLoans
+      summary: Loan history
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Loans, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Loan' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /loans/{id}:
+    get:
+      tags: [Loan]
+      operationId: getLoan
+      summary: Loan detail and status
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Loan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Loan' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /loans/{id}/installments:
+    get:
+      tags: [Loan]
+      operationId: listInstallments
+      summary: Installment schedule
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200':
+          description: Installments in order. Empty before approval
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Installment' }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /installments/{id}/payments:
+    post:
+      tags: [Payment]
+      operationId: createPayment
+      summary: Create a virtual account for an installment
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, bank_code]
+              properties:
+                method: { type: string, enum: [VIRTUAL_ACCOUNT] }
+                bank_code: { type: string, example: BCA }
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '201': { $ref: '#/components/responses/Payment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /payments/{id}:
+    get:
+      tags: [Payment]
+      operationId: getPayment
+      summary: Payment status
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '200': { $ref: '#/components/responses/Payment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /webhooks/payment:
+    post:
+      tags: [Payment]
+      operationId: paymentWebhook
+      summary: Gateway callback for repayments and disbursements
+      security:
+        - webhookSignature: []
+      parameters:
+        - name: X-Timestamp
+          in: header
+          required: true
+          schema: { type: string, format: date-time }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [gateway_reference, type, status, amount]
+              properties:
+                gateway_reference: { type: string }
+                type: { type: string, enum: [REPAYMENT, DISBURSEMENT] }
+                status: { type: string, enum: [SUCCESS, FAILED, EXPIRED] }
+                amount: { type: integer, format: int64 }
+                paid_at: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Received
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      received: { type: boolean }
+                  meta: { $ref: '#/components/schemas/Meta' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /notifications:
+    get:
+      tags: [Notification]
+      operationId: listNotifications
+      summary: In-app inbox
+      parameters:
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200':
+          description: Notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  meta:
+                    allOf:
+                      - { $ref: '#/components/schemas/PageMeta' }
+                      - type: object
+                        properties:
+                          unread_count: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /notifications/{id}/read:
+    patch:
+      tags: [Notification]
+      operationId: markNotificationRead
+      summary: Mark as read
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+      responses:
+        '204': { description: Marked }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /devices/push-token:
+    post:
+      tags: [Notification]
+      operationId: registerPushToken
+      summary: Register the FCM token of this device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, platform, push_token]
+              properties:
+                device_id: { type: string }
+                platform: { $ref: '#/components/schemas/Platform' }
+                push_token: { type: string }
+      responses:
+        '204': { description: Stored }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    accessToken: { type: http, scheme: bearer, bearerFormat: JWT }
+    registrationToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT with scope=registration
+    resetToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT with scope=password_reset
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: Hex HMAC-SHA256 of timestamp + "." + raw body
+
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest:
+      description: VALIDATION_ERROR
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: UNAUTHORIZED, INVALID_CREDENTIALS or BIOMETRIC_VERIFICATION_FAILED
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: FORBIDDEN or KYC_NOT_VERIFIED
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: NOT_FOUND
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: >-
+        ACCOUNT_EXISTS, KYC_ALREADY_VERIFIED, KYC_ATTEMPTS_EXCEEDED, LOAN_ACTIVE_EXISTS,
+        INSTALLMENT_NOT_PAYABLE or IDEMPOTENCY_KEY_REUSED
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    PayloadTooLarge:
+      description: FILE_TOO_LARGE
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    UnsupportedMediaType:
+      description: UNSUPPORTED_FILE_TYPE
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unprocessable:
+      description: >-
+        OTP_INVALID, OTP_EXPIRED, AMOUNT_EXCEEDED, AMOUNT_INVALID, TENOR_INVALID
+        or BANK_ACCOUNT_INVALID
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Locked:
+      description: ACCOUNT_LOCKED
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooManyRequests:
+      description: RATE_LIMITED or OTP_MAX_ATTEMPTS
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    ServiceUnavailable:
+      description: SERVICE_UNAVAILABLE
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    OtpSent:
+      description: OTP sent
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data:
+                type: object
+                required: [otp_id, expires_in, resend_after]
+                properties:
+                  otp_id: { type: string, format: uuid }
+                  expires_in: { type: integer, example: 300 }
+                  resend_after: { type: integer, example: 60 }
+              meta: { $ref: '#/components/schemas/Meta' }
+    Tokens:
+      description: Access and refresh tokens
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/TokenPair' }
+              meta: { $ref: '#/components/schemas/Meta' }
+    KycStatus:
+      description: KYC status
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/Kyc' }
+              meta: { $ref: '#/components/schemas/Meta' }
+    Profile:
+      description: Profile with masked sensitive fields
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/Profile' }
+              meta: { $ref: '#/components/schemas/Meta' }
+    Payment:
+      description: Payment
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: { $ref: '#/components/schemas/Payment' }
+              meta: { $ref: '#/components/schemas/Meta' }
+
+  schemas:
+    Meta:
+      type: object
+      required: [request_id]
+      properties:
+        request_id: { type: string }
+    PageMeta:
+      type: object
+      required: [request_id, page, limit, total]
+      properties:
+        request_id: { type: string }
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+    Error:
+      type: object
+      required: [error, meta]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+        meta: { $ref: '#/components/schemas/Meta' }
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHORIZED
+        - INVALID_CREDENTIALS
+        - BIOMETRIC_VERIFICATION_FAILED
+        - FORBIDDEN
+        - KYC_NOT_VERIFIED
+        - NOT_FOUND
+        - ACCOUNT_EXISTS
+        - KYC_ALREADY_VERIFIED
+        - KYC_ATTEMPTS_EXCEEDED
+        - LOAN_ACTIVE_EXISTS
+        - INSTALLMENT_NOT_PAYABLE
+        - IDEMPOTENCY_KEY_REUSED
+        - FILE_TOO_LARGE
+        - UNSUPPORTED_FILE_TYPE
+        - OTP_INVALID
+        - OTP_EXPIRED
+        - AMOUNT_EXCEEDED
+        - AMOUNT_INVALID
+        - TENOR_INVALID
+        - BANK_ACCOUNT_INVALID
+        - ACCOUNT_LOCKED
+        - OTP_MAX_ATTEMPTS
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - SERVICE_UNAVAILABLE
+    Password:
+      type: string
+      format: password
+      minLength: 8
+      maxLength: 72
+      description: At least one letter and one digit
+    OtpChannel:
+      type: string
+      enum: [SMS, WHATSAPP, EMAIL]
+    Platform:
+      type: string
+      enum: [ANDROID, IOS]
+    Amount:
+      type: integer
+      format: int64
+      minimum: 1000000
+      maximum: 12000000
+      multipleOf: 100000
+      example: 6000000
+    Tenor:
+      type: integer
+      minimum: 1
+      maximum: 12
+      example: 6
+    KycState:
+      type: string
+      enum: [NOT_SUBMITTED, DRAFT, SUBMITTED, VERIFIED, REJECTED]
+    LoanStatus:
+      type: string
+      enum: [SUBMITTED, IN_REVIEW, APPROVED, REJECTED, DISBURSED, PAID_OFF]
+    PersonalData:
+      type: object
+      properties:
+        full_name: { type: string, maxLength: 150 }
+        nik: { type: string, pattern: '^[0-9]{16}$' }
+        date_of_birth: { type: string, format: date }
+        address: { type: string }
+        occupation: { type: string, maxLength: 100 }
+        monthly_income: { type: integer, format: int64, minimum: 0 }
+    RegisterRequest:
+      allOf:
+        - { $ref: '#/components/schemas/PersonalData' }
+        - type: object
+          required:
+            - full_name
+            - nik
+            - date_of_birth
+            - address
+            - occupation
+            - monthly_income
+            - email
+            - phone_number
+            - consent_version
+          properties:
+            email: { type: string, format: email }
+            phone_number: { type: string, pattern: '^\+628[0-9]{7,11}$' }
+            consent_version: { type: string }
+    RegisterResult:
+      type: object
+      required: [user_id, registration_token, expires_in, next_step]
+      properties:
+        user_id: { type: string, format: uuid }
+        registration_token: { type: string }
+        expires_in: { type: integer, example: 1800 }
+        next_step: { type: string, enum: [VERIFY_PHONE] }
+    TokenPair:
+      type: object
+      required: [access_token, token_type, expires_in, refresh_token, refresh_expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, example: 900 }
+        refresh_token: { type: string }
+        refresh_expires_in: { type: integer, example: 2592000 }
+    Kyc:
+      type: object
+      required: [status, documents, attempts_left]
+      properties:
+        status: { $ref: '#/components/schemas/KycState' }
+        documents:
+          type: object
+          properties:
+            ktp: { type: boolean }
+            selfie: { type: boolean }
+        rejection_reason:
+          type: string
+          nullable: true
+          enum: [KTP_UNREADABLE, DATA_MISMATCH, FACE_MISMATCH, LIVENESS_FAILED, null]
+        attempts_left: { type: integer }
+        submitted_at: { type: string, format: date-time, nullable: true }
+        verified_at: { type: string, format: date-time, nullable: true }
+    Profile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        full_name: { type: string }
+        email: { type: string, format: email }
+        phone_number: { type: string }
+        nik_masked: { type: string, example: '3516********0001' }
+        date_of_birth: { type: string, format: date }
+        address: { type: string }
+        occupation: { type: string }
+        monthly_income: { type: integer, format: int64 }
+    Summary:
+      type: object
+      required: [kyc_status, can_apply, outstanding_amount, current_month_bill]
+      properties:
+        kyc_status: { $ref: '#/components/schemas/KycState' }
+        can_apply: { type: boolean }
+        latest_loan:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/LoanStatus' }
+            amount: { type: integer, format: int64 }
+            tenor_months: { type: integer }
+        outstanding_amount: { type: integer, format: int64 }
+        current_month_bill: { type: integer, format: int64 }
+        next_due:
+          type: object
+          nullable: true
+          properties:
+            installment_id: { type: string, format: uuid }
+            due_date: { type: string, format: date }
+            amount: { type: integer, format: int64 }
+    Eligibility:
+      type: object
+      required: [eligible, reasons, limits, terms_version]
+      properties:
+        eligible: { type: boolean }
+        reasons:
+          type: array
+          items: { type: string, enum: [KYC_NOT_VERIFIED, LOAN_ACTIVE_EXISTS] }
+        active_loan_id: { type: string, format: uuid, nullable: true }
+        terms_version: { type: string }
+        limits:
+          type: object
+          properties:
+            amount_min: { type: integer, example: 1000000 }
+            amount_max: { type: integer, example: 12000000 }
+            amount_step: { type: integer, example: 100000 }
+            tenor_min_months: { type: integer, example: 1 }
+            tenor_max_months: { type: integer, example: 12 }
+            monthly_interest_rate: { type: number, example: 0.02 }
+            admin_fee_rate: { type: number, example: 0.03 }
+    Simulation:
+      type: object
+      properties:
+        amount: { type: integer, format: int64 }
+        tenor_months: { type: integer }
+        monthly_interest_rate: { type: number }
+        admin_fee: { type: integer, format: int64 }
+        disbursed_amount: { type: integer, format: int64 }
+        monthly_installment: { type: integer, format: int64 }
+        last_installment: { type: integer, format: int64 }
+        total_interest: { type: integer, format: int64 }
+        total_repayment: { type: integer, format: int64 }
+        installments:
+          type: array
+          items:
+            type: object
+            properties:
+              sequence_no: { type: integer }
+              principal_amount: { type: integer, format: int64 }
+              interest_amount: { type: integer, format: int64 }
+              total_amount: { type: integer, format: int64 }
+    LoanRequest:
+      type: object
+      required: [amount, tenor_months, purpose, bank_code, bank_account_number, terms_version]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        tenor_months: { $ref: '#/components/schemas/Tenor' }
+        purpose: { type: string, enum: [EDUCATION, HEALTH, BUSINESS, HOUSEHOLD, OTHER] }
+        bank_code: { type: string, example: BCA }
+        bank_account_number: { type: string, pattern: '^[0-9]{6,20}$' }
+        terms_version: { type: string }
+    Loan:
+      type: object
+      required: [id, status, amount, tenor_months, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/LoanStatus' }
+        amount: { type: integer, format: int64 }
+        tenor_months: { type: integer }
+        purpose: { type: string }
+        monthly_interest_rate: { type: number }
+        admin_fee: { type: integer, format: int64 }
+        disbursed_amount: { type: integer, format: int64 }
+        monthly_installment: { type: integer, format: int64 }
+        total_repayment: { type: integer, format: int64 }
+        bank_code: { type: string }
+        bank_account_masked: { type: string, example: '******7890' }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time, nullable: true }
+        disbursed_at: { type: string, format: date-time, nullable: true }
+        paid_off_at: { type: string, format: date-time, nullable: true }
+    Installment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sequence_no: { type: integer }
+        due_date: { type: string, format: date }
+        principal_amount: { type: integer, format: int64 }
+        interest_amount: { type: integer, format: int64 }
+        total_amount: { type: integer, format: int64 }
+        status: { type: string, enum: [SCHEDULED, DUE, OVERDUE, PAID, CANCELLED] }
+        paid_at: { type: string, format: date-time, nullable: true }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        installment_id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, SUCCESS, FAILED, EXPIRED] }
+        amount: { type: integer, format: int64 }
+        bank_code: { type: string }
+        va_number: { type: string }
+        expires_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+    Notification:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, example: loan.approved }
+        title: { type: string }
+        body: { type: string }
+        data:
+          type: object
+          additionalProperties: { type: string }
+        read_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }

@@ -1,0 +1,59 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as Mobile App
+  participant AU as auth-svc
+  participant N as notification-svc
+  participant K as kyc-svc
+  participant S as Object storage
+  participant B as Kafka
+  participant E as e-KYC / Dukcapil
+
+  U->>A: Fill personal data
+  A->>AU: POST /auth/register
+  AU-->>A: 201 registration_token
+
+  loop Phone (SMS or WhatsApp), then email
+    A->>AU: POST /auth/otp/send
+    AU->>N: Send OTP (internal call)
+    N-->>U: 6-digit code
+    AU-->>A: 202 otp_id
+    U->>A: Type code
+    A->>AU: POST /auth/otp/verify
+    AU-->>A: 200 verified
+  end
+
+  A->>K: POST /kyc/documents (KTP)
+  K->>S: Store encrypted
+  K-->>A: 201 status DRAFT
+  A->>K: POST /kyc/documents (SELFIE)
+  K->>S: Store encrypted
+  K->>K: One transaction: status SUBMITTED + outbox kyc.submitted
+  K-->>A: 201 status SUBMITTED
+
+  A->>AU: POST /auth/password
+  AU->>AU: One transaction: status ACTIVE + outbox user.registered
+  AU-->>A: 200 registration completed
+  AU-)B: user.registered
+  B-)N: user.registered (welcome message)
+
+  par Verification, runs from the moment the status is SUBMITTED
+    K-)B: kyc.submitted (from outbox)
+    B-)K: kyc.submitted
+    K->>AU: Get NIK and personal data
+    K->>E: OCR, Dukcapil check, liveness, face match
+    E-->>K: Result
+    alt All checks pass
+      K->>K: One transaction: VERIFIED + outbox kyc.verified
+      K-)B: kyc.verified
+      B-)N: kyc.verified
+    else A check fails
+      K->>K: One transaction: REJECTED + outbox kyc.rejected
+      K-)B: kyc.rejected
+      B-)N: kyc.rejected
+    end
+    N-->>U: Push, email, SMS or WhatsApp
+  and The app follows progress
+    A->>K: GET /kyc/status
+    K-->>A: 200 current status
+  end

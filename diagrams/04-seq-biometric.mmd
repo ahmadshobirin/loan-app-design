@@ -1,0 +1,33 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as Mobile App
+  participant KS as Keystore or Secure Enclave
+  participant AU as auth-svc
+  participant R as Redis
+
+  Note over U,R: Enrolment (user already logged in)
+  U->>A: Enable biometric, confirm password
+  A->>KS: Generate EC P-256 key pair, biometric required
+  KS-->>A: Public key
+  A->>AU: POST /auth/biometric/register
+  AU->>AU: Verify password, save device_public_key, biometric_enabled = true
+  AU-->>A: 201 enabled
+
+  Note over U,R: Login
+  A->>AU: POST /auth/biometric/challenge
+  AU->>R: Store single-use challenge, TTL 60 s
+  AU-->>A: 200 challenge_id + challenge
+  A->>KS: Sign challenge
+  KS->>U: Biometric prompt
+  U-->>KS: Fingerprint or face, checked on the device only
+  KS-->>A: Signature
+  A->>AU: POST /auth/biometric/login
+  AU->>R: Get and delete challenge
+  AU->>AU: Verify signature with device_public_key
+  alt Valid
+    AU-->>A: 200 access_token + refresh_token
+  else Invalid, expired or biometric disabled
+    AU-->>A: 401 BIOMETRIC_VERIFICATION_FAILED
+    A-->>U: Offer password login
+  end

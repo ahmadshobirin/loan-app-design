@@ -57,7 +57,9 @@ State changes that other services react to travel through Kafka. A synchronous c
 |---|---|---|
 | `auth-svc` | `notification-svc` | Send an OTP (never put on Kafka) |
 | `loan-svc` | `kyc-svc` | KYC status for eligibility |
-| `loan-svc` | `billing-svc` | Balances and next due date for the dashboard |
+| `loan-svc` | `billing-svc` | Balances and next due date for the dashboard; bank account inquiry |
+| `loan-svc` | `auth-svc` | Borrower's name, to match the bank account holder |
+| `auth-svc` | `kyc-svc` | KYC status before identity data may be edited |
 | `billing-svc` | `loan-svc` | Loan terms and bank account for schedule and disbursement |
 | `kyc-svc` | `auth-svc` | NIK and personal data to verify |
 | `scoring-svc` | `auth-svc` | Applicant data for scoring |

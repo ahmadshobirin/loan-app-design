@@ -1,0 +1,62 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as Mobile App
+  participant L as loan-svc
+  participant K as kyc-svc
+  participant B as Kafka
+  participant S as scoring-svc
+  participant C as Credit bureau
+  participant BI as billing-svc
+  participant P as Payment gateway
+  participant N as notification-svc
+
+  U->>A: Submit application
+  A->>L: POST /loans (Idempotency-Key)
+  L->>K: KYC status
+  K-->>L: VERIFIED
+  L->>BI: Bank account inquiry
+  BI-->>L: Account holder name
+  L->>L: Validate amount, tenor, account name, no active loan
+  L->>L: One transaction: loans SUBMITTED + history + outbox loan.submitted
+  L-->>A: 202 Accepted, status SUBMITTED
+  L-)B: loan.submitted (from outbox)
+  B-)S: loan.submitted
+  S->>C: Credit check
+  C-->>S: Report
+  S->>S: One transaction: processed_events + outbox decision
+
+  alt Approved
+    S-)B: loan.approved
+    par
+      B-)L: loan.approved
+      L->>L: SUBMITTED to APPROVED
+    and
+      B-)N: loan.approved
+      N-->>U: Email + SMS or WhatsApp + push
+    and
+      B-)BI: loan.approved
+      BI->>L: Get loan terms and bank account
+      BI->>BI: Generate installments
+      BI->>P: Disburse (reference loan_id)
+      P-)BI: POST /webhooks/payment (DISBURSEMENT, SUCCESS)
+      BI->>BI: One transaction: set due dates + outbox loan.disbursed
+      BI-)B: loan.disbursed
+      B-)L: loan.disbursed
+      L->>L: APPROVED to DISBURSED
+      B-)N: loan.disbursed
+      N-->>U: Money sent
+    end
+  else Rejected
+    S-)B: loan.rejected
+    B-)L: loan.rejected
+    L->>L: SUBMITTED to REJECTED
+    B-)N: loan.rejected
+    N-->>U: Email + SMS or WhatsApp + push
+    B-)BI: loan.rejected (cancel schedule if any)
+  else Manual review
+    S-)B: loan.review_required
+    B-)L: loan.review_required
+    L->>L: SUBMITTED to IN_REVIEW
+    Note over S,L: An admin decides, then loan.approved or loan.rejected follows
+  end

@@ -1,0 +1,35 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  participant A as Mobile App
+  participant BI as billing-svc
+  participant P as Payment gateway
+  participant B as Kafka
+  participant L as loan-svc
+  participant N as notification-svc
+
+  A->>BI: POST /installments/{id}/payments (Idempotency-Key)
+  BI->>BI: Check owner and that the installment is payable
+  BI->>P: Create virtual account
+  P-->>BI: va_number, expiry
+  BI-->>A: 201 payment PENDING
+  U->>P: Transfer to the virtual account
+  P->>BI: POST /webhooks/payment (signed)
+  BI->>BI: Verify signature, timestamp, amount
+
+  alt Already processed (same gateway_reference and status)
+    BI-->>P: 200 no change
+  else New result
+    BI->>BI: One transaction: payment SUCCESS, installment PAID, outbox payment.received
+    BI-->>P: 200
+    BI-)B: payment.received (loan_fully_paid)
+    B-)N: payment.received
+    N-->>U: Payment received
+    B-)L: payment.received
+    opt loan_fully_paid is true
+      L->>L: DISBURSED to PAID_OFF
+    end
+  end
+
+  A->>BI: GET /payments/{id}
+  BI-->>A: 200 SUCCESS

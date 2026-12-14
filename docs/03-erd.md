@@ -31,6 +31,8 @@ erDiagram
     varchar occupation
     bigint monthly_income
     varchar password_hash
+    varchar consent_version
+    timestamptz consented_at
     varchar status
     timestamptz phone_verified_at
     timestamptz email_verified_at
@@ -277,6 +279,7 @@ CREATE UNIQUE INDEX uq_users_email        ON users (lower(email));
 CREATE UNIQUE INDEX uq_users_phone        ON users (phone_number);
 CREATE UNIQUE INDEX uq_users_nik          ON users (nik_hash);
 CREATE UNIQUE INDEX uq_user_devices       ON user_devices (user_id, device_id);
+CREATE UNIQUE INDEX uq_biometric_device   ON user_devices (device_id) WHERE biometric_enabled;
 CREATE UNIQUE INDEX uq_loans_idempotency  ON loans (user_id, idempotency_key);
 CREATE UNIQUE INDEX uq_installments_seq   ON installments (loan_id, sequence_no);
 CREATE UNIQUE INDEX uq_payments_idem      ON payments (user_id, idempotency_key);
@@ -309,6 +312,7 @@ Conventions: primary keys are UUIDv7. Money is `bigint` in whole Rupiah. Times a
 | `monthly_income` | bigint | Used for scoring |
 | `password_hash` | varchar(255) | Argon2id. Null until registration is completed |
 | `status` | varchar(30) | `PENDING_REGISTRATION`, `ACTIVE`, `SUSPENDED` |
+| `consent_version`, `consented_at` | varchar(20), timestamptz | Privacy consent given at registration (UU PDP) |
 | `phone_verified_at`, `email_verified_at` | timestamptz | Set by OTP verification |
 | `failed_login_count` | int | Reset on successful login |
 | `locked_until` | timestamptz | Set for 15 minutes after 5 failed logins |

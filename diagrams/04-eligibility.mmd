@@ -1,0 +1,21 @@
+flowchart TD
+  start(["POST /loans"]) --> auth{"Valid access token?"}
+  auth -->|no| e1["401 UNAUTHORIZED"]
+  auth -->|yes| idem{"Idempotency-Key<br/>seen before?"}
+  idem -->|same body| replay["Return the stored response"]
+  idem -->|different body| e2["409 IDEMPOTENCY_KEY_REUSED"]
+  idem -->|no| kyc{"KYC VERIFIED?"}
+  kyc -->|no| e3["403 KYC_NOT_VERIFIED"]
+  kyc -->|yes| active{"Active loan exists?"}
+  active -->|yes| e4["409 LOAN_ACTIVE_EXISTS"]
+  active -->|no| max{"amount above<br/>12,000,000?"}
+  max -->|yes| e5["422 AMOUNT_EXCEEDED"]
+  max -->|no| amt{"At least 1,000,000 and<br/>multiple of 100,000?"}
+  amt -->|no| e6["422 AMOUNT_INVALID"]
+  amt -->|yes| tenor{"Tenor 1 to 12?"}
+  tenor -->|no| e7["422 TENOR_INVALID"]
+  tenor -->|yes| bank{"Account holder name<br/>matches the borrower?"}
+  bank -->|no| e8["422 BANK_ACCOUNT_INVALID"]
+  bank -->|yes| insert{"Insert loan:<br/>unique index violated?"}
+  insert -->|yes| e4
+  insert -->|no| ok["202 Accepted, status SUBMITTED"]

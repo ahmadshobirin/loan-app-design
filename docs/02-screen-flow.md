@@ -24,7 +24,8 @@ flowchart TD
   kyc -->|SUBMITTED, verification running| s10
   kyc -->|VERIFIED| s10
   kyc -->|REJECTED, photo problem| s06
-  kyc -->|REJECTED, data mismatch| s03
+  kyc -->|REJECTED, data mismatch| edit["SCR-03 in edit mode"]
+  edit --> s06
 
   s10 --> bio{"Biometric supported<br/>and enabled?"}
   bio -->|yes| biologin["Biometric prompt"]
