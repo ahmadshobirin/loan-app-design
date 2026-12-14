@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> SUBMITTED : POST /loans
+  SUBMITTED --> APPROVED : loan.approved
+  SUBMITTED --> REJECTED : loan.rejected
+  SUBMITTED --> IN_REVIEW : loan.review_required
+  IN_REVIEW --> APPROVED : admin approves (loan.approved)
+  IN_REVIEW --> REJECTED : admin rejects (loan.rejected)
+  APPROVED --> DISBURSED : loan.disbursed
+  APPROVED --> REJECTED : disbursement cannot be completed (loan.rejected)
+  DISBURSED --> PAID_OFF : payment.received, fully paid
+  REJECTED --> [*]
+  PAID_OFF --> [*]
